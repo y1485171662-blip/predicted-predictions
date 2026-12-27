@@ -55,15 +55,23 @@ def validate(order):
         raise ValueError(f"out of class: {sym}")
     if float(order["qty"]) < 5:
         raise ValueError("below min_qty 5")
+    if float(order["qty"]) > 10000:
+        raise ValueError(f"qty {order['qty']} above max_qty 10000 (fat-finger guard)")
     if order["side"] not in ("buy", "sell"):
         raise ValueError(f"bad side {order['side']}")
     if float(order["qty"]) <= 0:
         raise ValueError(f"bad qty {order['qty']}")
+    if order.get("type") == "limit":
+        px = float(order["limit_price"])
+        if not 0.0 < px < 1.0:
+            raise ValueError(f"binary limit_price out of (0,1): {px}")
 
 
 def build_orders():
     raw = os.environ.get("PREDICTED_PLAN_JSON", "")
     plan = json.loads(raw) if raw else DEFAULT_PLAN
+    if not plan:
+        raise ValueError("empty plan: refusing to build zero orders")
     orders = []
     for i, p in enumerate(plan):
         o = {"client_order_id": f"mf1.{COMMIT8}.{i + 1}",
@@ -93,6 +101,8 @@ def main():
     orders = build_orders()
     live = os.environ.get("PREDICTED_LIVE") == "1"
     print(f"orders={len(orders)} live={live} asset_class={ASSET_CLASS}")
+    worst = sum(float(o["qty"]) * float(o.get("limit_price", 1)) for o in orders)
+    print(f"max_cost_at_limit={worst:.2f} (cap check before live)")
     for o in orders:
         print(" ", json.dumps(o))
     if not live:
